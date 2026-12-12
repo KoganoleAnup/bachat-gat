@@ -1,0 +1,80 @@
+<!doctype html><html lang="mr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#8e1f3d"><title>महिला बचत गट</title><link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png">
+<style>
+*{box-sizing:border-box}body{margin:0;font:18px/1.5 "Noto Sans Devanagari",system-ui,sans-serif;background:#f4f7f8;color:#17324d}
+header{background:#8e1f3d;color:#fff;padding:12px 16px;border-bottom:6px double #f0c75e;font-weight:700;font-size:21px}
+nav{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:8px}main{padding:0 12px 40px;max-width:760px;margin:auto}
+button,input,select{font:inherit;color:inherit;border:1px solid #9fb6c4;border-radius:6px;padding:10px;background:#fff;width:100%}
+button{font-weight:600}.on,.go{background:#17324d;color:#fff}.go{margin:8px 0}label{display:block;margin:8px 0;font-size:16px}
+section{background:#fff;border-left:4px solid #8e1f3d;padding:10px 12px;margin:10px 0}h2{font-size:20px}table{width:100%;border-collapse:collapse;font-size:15px}td,th{border-bottom:1px solid #cddbe3;padding:4px;text-align:left}td:nth-child(n+2){text-align:right}summary{padding:6px 0}
+</style></head><body><header id="h">महिला बचत गट</header><nav id="n"></nav><main id="m"></main>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8),now=()=>new Date().toISOString(),today=()=>new Date().toLocaleDateString('en-CA');
+const dmy=d=>d?d.slice(0,10).split('-').reverse().join('-'):'';
+const rs=p=>'₹'+(p/100).toLocaleString('en-IN');
+const paise=v=>{v=String(v||'0').replace(/[०-९]/g,d=>'०१२३४५६७८९'.indexOf(d)).replace(/[,₹\s]/g,'');if(!/^\d+(\.\d{1,2})?$/.test(v))throw Error('चुकीची रक्कम: '+v);return Math.round(v*100)};
+const STORES=['meta','members','vouchers','audit'];let db,S,tab='home',edit=null;
+const open=()=>new Promise((ok,no)=>{const r=indexedDB.open('bachatgat',1);r.onupgradeneeded=()=>STORES.forEach(s=>r.result.createObjectStore(s,{keyPath:'id'}));r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+// ops: [store, object] put; [store, null, id] delete; [store,'clear']
+const write=ops=>new Promise((ok,no)=>{const t=db.transaction(STORES,'readwrite');ops.forEach(([s,o,id])=>{const st=t.objectStore(s);o==='clear'?st.clear():o?st.put(o):st.delete(id)});t.oncomplete=ok;t.onerror=t.onabort=()=>no(t.error)});
+const all=s=>new Promise((ok,no)=>{const r=db.transaction(s).objectStore(s).getAll();r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+async function load(){S={};for(const s of STORES)S[s]=await all(s);S.members.sort((a,b)=>a.no-b.no)}
+const meta=id=>S.meta.find(x=>x.id===id)||{id};
+const log=text=>['audit',{id:uid(),at:now(),text}];
+const save=async ops=>{await write(ops);await load();draw()};
+const acc={cash:'हातातील रोख',bank:'बँक शिल्लक',sav:'सदस्य बचत',loan:'कर्ज येणे (मुद्दल)',int:'व्याज येणे',borrow:'गटावरील कर्ज',payint:'देय व्याज',fund:'प्रारंभिक गट निधी / फरक'};
+const assets=['cash','bank','loan','int'],src={g:'गट',b:'बँक',s:'संघ'};
+function balances(){const b={};S.vouchers.forEach(v=>v.lines.forEach(l=>b[l.a]=(b[l.a]||0)+l.dr-l.cr));return b}
+const posted=()=>S.vouchers.find(v=>v.type==='opening'&&!S.vouchers.some(r=>r.rev===v.id));
+const field=(k,t,v='',type='text')=>`<label>${t}<input name="${k}" type="${type}" value="${esc(v)}" ${type==='text'?'':''}></label>`;
+const money=(k,t)=>`<label>${t}<input name="${k}" inputmode="decimal" value="${esc(meta('draft')[k])}" placeholder="0"></label>`;
+const pick=(k,t,v,o)=>`<label>${t}<select name="${k}">${o.map(([a,b])=>`<option value="${a}" ${a===v?'selected':''}>${b}</option>`).join('')}</select></label>`;
+const vals=f=>Object.fromEntries(new FormData(f));
+const tabs={home:'मुख्य',setup:'गट व नियम',members:'सदस्य',opening:'प्रारंभिक शिल्लक',ledger:'खातेवही',backup:'बॅकअप'};
+const views={
+home(){const b=balances(),n=meta('backup').at,r=[['सदस्य बचत',0-(b.sav||0)],['हातातील रोख',b.cash||0],['बँक शिल्लक',b.bank||0],['कर्ज येणे',b.loan||0],['गटावरील कर्ज',0-(b.borrow||0)]];
+return `<section><table>${r.map(x=>`<tr><td>${x[0]}</td><td>${rs(x[1])}</td></tr>`).join('')}<tr><td>सक्रिय सदस्य</td><td>${S.members.filter(m=>m.active).length}</td></tr></table></section><p>शेवटचा बॅकअप: ${n?dmy(n):'अजून घेतलेला नाही'}</p><p>ब्राउझरचा डेटा पुसल्यास सर्व नोंदी जातात. नियमित बॅकअप घ्या.</p>${!S.members.length&&!S.vouchers.length?'<button class="go" id="demo">डेमो सदस्य भरा</button>':meta('demo').on?'<button class="go" id="undemo">डेमो पूर्ण काढून टाका</button>':''}`},
+setup(){const g=meta('group');return `<form id="fg"><section><h2>गट</h2>${[['name','गटाचे नाव'],['village','गाव'],['taluka','तालुका'],['district','जिल्हा'],['president','अध्यक्ष'],['secretary','सचिव'],['treasurer','कोषाध्यक्ष'],['bank','बँक (ऐच्छिक)'],['account','खाते क्रमांक (ऐच्छिक)']].map(([k,t])=>field(k,t,g[k])).join('')}${field('start','सुरुवात दिनांक',g.start,'date')}</section><section><h2>नियम</h2>${field('saving','मासिक बचत ₹',g.saving??'100')}${field('penalty','दंड ₹',g.penalty)}${field('rate','व्याज दर %',g.rate)}${pick('per','दर कालावधी',g.per,[['','निवडा'],['month','दरमहा'],['year','वार्षिक']])}${pick('method','व्याज पद्धत',g.method,[['','निवडा'],['flat','सरळ (flat)'],['reducing','घटत्या शिलकीवर'],['manual','हाताने']])}${field('due','हप्त्याची तारीख (महिन्यातील दिवस)',g.due)}${pick('round','पूर्णांक',g.round,[['','निवडा'],['none','नाही'],['1','जवळचा ₹१']])}${pick('order','अंशतः भरणा आधी',g.order,[['','निवडा'],['int','व्याज'],['pr','मुद्दल']])}</section><button class="go">जतन करा</button></form>`},
+members(){const m=S.members.find(x=>x.id===edit)||{no:Math.max(0,...S.members.map(x=>x.no))+1,joined:today(),active:true};
+return `<form id="fm"><section><h2>${edit?'सदस्य बदला':'नवीन सदस्य'}</h2>${field('no','क्रमांक',m.no,'number')}${field('name','नाव',m.name)}${field('address','पत्ता',m.address)}${field('mobile','मोबाईल',m.mobile,'tel')}${field('joined','प्रवेश दिनांक',m.joined,'date')}${pick('active','स्थिती',m.active?'1':'0',[['1','सक्रिय'],['0','निष्क्रिय']])}<button class="go">जतन करा</button></section></form>${S.members.map(x=>`<button data-edit="${x.id}">${x.no}. ${esc(x.name)}${x.active?'':' (निष्क्रिय)'}</button>`).join('')}`},
+opening(){const p=posted();if(p)return `<section>प्रारंभिक शिल्लक ${dmy(p.date)} रोजी नोंदवली आहे. दुरुस्तीसाठी खातेवहीत ती नोंद उलटवा आणि पुन्हा भरा.</section>`;
+return `<form id="fo">${field('date','या दिनांकाची शिल्लक',meta('draft').date||today(),'date')}<section><h2>गट</h2>${money('cash','हातातील रोख')}${money('bank','बँक शिल्लक')}${['b','s'].map(k=>money('bp_'+k,src[k]+' कर्ज देणे: मुद्दल')+money('bi_'+k,src[k]+' देय व्याज')).join('')}</section>${S.members.map(m=>`<section><b>${m.no}. ${esc(m.name)}</b>${money('s_'+m.id,'बचत')}<details><summary>कर्ज असल्यास</summary>${Object.entries(src).map(([k,t])=>money(`p${k}_${m.id}`,t+' मुद्दल')+money(`i${k}_${m.id}`,t+' थकीत व्याज')).join('')}</details></section>`).join('')}<p>मसुदा आपोआप जतन होतो.</p><button class="go">तपासा व नोंदवा</button></form>`},
+ledger(){const b=balances(),name=id=>S.members.find(m=>m.id===id)?.name||'';
+return `<section><h2>खाते शिल्लक</h2><table><tr><th>खाते</th><th>नावे (Dr)</th><th>जमा (Cr)</th></tr>${Object.keys(acc).map(a=>`<tr><td>${acc[a]}</td><td>${b[a]>0?rs(b[a]):''}</td><td>${b[a]<0?rs(-b[a]):''}</td></tr>`).join('')}</table></section>${[...S.vouchers].sort((x,y)=>y.at.localeCompare(x.at)).map(v=>`<section><b>${dmy(v.date)} ${v.rev?'उलट नोंद':'प्रारंभिक शिल्लक'}</b><br><small>ID ${v.id}${v.reason?', कारण: '+esc(v.reason):''}</small><details><summary>तपशील</summary><table>${v.lines.map(l=>`<tr><td>${acc[l.a]} ${esc(name(l.m))} ${src[l.s]||''}</td><td>${l.dr?rs(l.dr)+' Dr':rs(l.cr)+' Cr'}</td></tr>`).join('')}</table></details>${v===posted()?`<button data-rev="${v.id}">ही नोंद उलटवा</button>`:''}</section>`).join('')}<section><h2>बदल इतिहास</h2>${[...S.audit].sort((x,y)=>y.at.localeCompare(x.at)).map(a=>`<div>${dmy(a.at)}: ${esc(a.text)}</div>`).join('')}</section>`},
+backup(){return `<section><h2>बॅकअप घ्या</h2>${field('pw1','पासवर्ड (ऐच्छिक, विसरल्यास फाईल उघडणार नाही)','','password')}<button class="go" id="dl">फाईल डाउनलोड करा</button><button id="share">WhatsApp / Drive ला पाठवा</button></section><section><h2>परत आणा</h2>${field('pw2','बॅकअपचा पासवर्ड','','password')}<label>बॅकअप फाईल<input type="file" id="file" accept=".json,.txt,application/json,text/plain"></label></section>`}};
+function draw(){$('#h').textContent=meta('group').name||'महिला बचत गट';$('#n').innerHTML=Object.entries(tabs).map(([k,t])=>`<button data-tab="${k}" class="${k===tab?'on':''}">${t}</button>`).join('');$('#m').innerHTML=views[tab]()}
+function opening(d){const L=[],add=(a,x,m,s)=>{if(x)L.push({a,dr:assets.includes(a)?x:0,cr:assets.includes(a)?0:x,m,s})};
+add('cash',paise(d.cash));add('bank',paise(d.bank));
+for(const k of['b','s']){add('borrow',paise(d['bp_'+k]),null,k);const i=paise(d['bi_'+k]);add('payint',i,null,k)}
+S.members.forEach(m=>{add('sav',paise(d['s_'+m.id]),m.id);for(const k in src){add('loan',paise(d[`p${k}_${m.id}`]),m.id,k);add('int',paise(d[`i${k}_${m.id}`]),m.id,k)}});
+const diff=L.reduce((t,l)=>t+l.dr-l.cr,0);if(diff)L.push({a:'fund',dr:diff<0?-diff:0,cr:diff>0?diff:0});return{L,diff}}
+async function crypt(pw,data,box){const salt=box?un(box.salt):crypto.getRandomValues(new Uint8Array(16)),iv=box?un(box.iv):crypto.getRandomValues(new Uint8Array(12));
+const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveKey']);
+const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:200000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+if(box)return new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv},key,un(box.data)));
+return{app:'bachatgat',enc:1,salt:b64(salt),iv:b64(iv),data:b64(new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(data))))}}
+const b64=u=>{let s='';u.forEach(c=>s+=String.fromCharCode(c));return btoa(s)},un=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function backupFile(){let o={app:'bachatgat',version:1,at:now(),stores:S};const pw=$('[name=pw1]').value;if(pw)o=await crypt(pw,JSON.stringify(o));return new File([JSON.stringify(o)],`bachat-gat-${today()}.json`,{type:'application/json'})}
+const done=()=>save([['meta',{id:'backup',at:now()}]]);
+async function restore(file){let o=JSON.parse(await file.text());if(o.app!=='bachatgat')throw Error('ही या अॅपची बॅकअप फाईल नाही');if(o.enc)o=JSON.parse(await crypt($('[name=pw2]').value,null,o).catch(()=>{throw Error('पासवर्ड चुकीचा आहे')}));
+const d=o.stores;if(o.version!==1||!STORES.every(s=>Array.isArray(d?.[s])&&new Set(d[s].map(x=>x.id)).size===d[s].length)||!d.vouchers.every(v=>v.lines.reduce((t,l)=>t+l.dr-l.cr,0)===0))throw Error('बॅकअप फाईल खराब आहे');
+if(!confirm(`बॅकअप ${dmy(o.at)}: सदस्य ${d.members.length}, नोंदी ${d.vouchers.length}.\nसध्याचा सर्व डेटा बदलेल. पुढे जायचे?`))return;
+await save(STORES.flatMap(s=>[[s,'clear'],...d[s].map(x=>[s,x])]));alert('डेटा परत आला')}
+const guard=f=>async e=>{try{await f(e)}catch(x){if(x.name!=='AbortError')alert(x.message)}};
+document.onclick=guard(async e=>{const t=e.target.closest('button');if(!t)return;const d=t.dataset;
+if(d.tab){tab=d.tab;edit=null;draw()}else if(d.edit){edit=d.edit;draw();scrollTo(0,0)}
+else if(d.rev){const reason=prompt('उलटवण्याचे कारण');if(!reason)return;const v=S.vouchers.find(x=>x.id===d.rev);await save([['vouchers',{id:uid(),type:'reversal',rev:v.id,reason,date:today(),at:now(),lines:v.lines.map(l=>({...l,dr:l.cr,cr:l.dr}))}],log('नोंद उलटवली: '+reason)])}
+else if(t.id==='demo'){await save([['meta',{id:'demo',on:1}],...Array.from({length:11},(_,i)=>['members',{id:uid(),no:i+1,name:'डेमो सदस्य '+(i+1),joined:today(),active:true}])])}
+else if(t.id==='undemo'){if(confirm('डेमो व त्यातील सर्व नोंदी पुसायच्या?'))await save(STORES.map(s=>[s,'clear']))}
+else if(t.id==='dl'){const f=await backupFile(),a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();await done()}
+else if(t.id==='share'){const f=await backupFile();if(!navigator.canShare?.({files:[new File(['x'],'x.txt',{type:'text/plain'})]}))throw Error('पाठवणे उपलब्ध नाही, डाउनलोड वापरा');const x=new File([f],f.name+'.txt',{type:'text/plain'});await navigator.share({files:[x]});await done()}});
+document.onsubmit=guard(async e=>{e.preventDefault();const d=vals(e.target),id=e.target.id;
+if(id==='fg'){if(d.saving)paise(d.saving);if(d.penalty)paise(d.penalty);await save([['meta',{...d,id:'group'}],log('गट/नियम बदलले')]);alert('जतन झाले')}
+if(id==='fm'){const no=+d.no,name=d.name.trim();if(!name||!Number.isInteger(no)||no<1)throw Error('क्रमांक व नाव भरा');if(S.members.some(m=>m.no===no&&m.id!==edit))throw Error('हा क्रमांक आधीच वापरला आहे');const m={...d,id:edit||uid(),no,name,active:d.active==='1'};edit=null;await save([['members',m],log('सदस्य जतन: '+name)])}
+if(id==='fo'){if(posted())throw Error('आधीच नोंदवली आहे');const{L,diff}=opening(d);if(!L.length)throw Error('रक्कम भरा');const b=a=>L.filter(l=>l.a===a).reduce((t,l)=>t+l.dr+l.cr,0);
+if(!confirm(`सदस्य बचत ${rs(b('sav'))}\nरोख ${rs(b('cash'))}\nबँक ${rs(b('bank'))}\nकर्ज येणे ${rs(b('loan'))}\nफरक (गट निधी) ${rs(diff)}\nनोंदवायचे?`))return;
+await save([['vouchers',{id:uid(),type:'opening',date:d.date,at:now(),lines:L}],['meta',null,'draft'],log('प्रारंभिक शिल्लक नोंदवली')])}});
+document.oninput=guard(async e=>{const f=e.target.closest('#fo');if(!f)return;const d={...vals(f),id:'draft'};S.meta=[...S.meta.filter(x=>x.id!=='draft'),d];await write([['meta',d]])});
+document.onchange=guard(async e=>{if(e.target.id==='file'&&e.target.files[0]){await restore(e.target.files[0]);e.target.value=''}});
+(async()=>{db=await open();await load();draw();navigator.storage?.persist?.();navigator.serviceWorker?.register('sw.js')})().catch(x=>{$('#m').textContent='अॅप सुरू झाले नाही: '+x.message});
+</script></body></html>
